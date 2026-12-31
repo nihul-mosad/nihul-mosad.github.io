@@ -90,8 +90,8 @@ main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
 <script>
 'use strict';
 /* כניסת המנהל: המשתמש של תקציב המוסד, כמו במבצע חנוכה. רק מנהל ראשי (role: owner) — נאכף בחוקי האבטחה.
-   NM הוא חיבור לקריאה בלבד לניהול המוסד: אם המנהל כבר מחובר שם באותו דפדפן, אפשר למשוך את שמות הכיתות. */
-const NM_CONFIG={apiKey:"AIzaSyC1T3SBl84VJ9iMhXTgxpO2N0Vcw5VJpdk",authDomain:"nihul-mosad.firebaseapp.com",projectId:"nihul-mosad",appId:"1:930039998457:web:8d22bbc56c2feec9b2ff28"};
+   מי שכבר מחובר לתקציב באותו דפדפן נכנס לכאן בלי סיסמה.
+   משיכת השמות מניהול המוסד נעשית במסגרת נסתרת (names.html), בקריאה בלבד ועם הכניסה הקיימת שם. */
 let FS,AUTH,NM=null;
 const S={v:'load',meets:[],id:'',m:null,bk:[],own:{},c:'',f:null,msg:'',err:'',ask:null,busy:false,subs:[]};
 const ref=(...p)=>FS.doc('asefa/'+p.join('/'));
@@ -103,7 +103,7 @@ function keyify(x){const t=String(x||'').trim().replace(/\s+/g,' ');if(!t)return
 /* ---------- כניסה ---------- */
 const firstUser=a=>new Promise(r=>{const un=a.onAuthStateChanged(x=>{un();r(x);});});
 async function boot(){
-  const f=openFs('asefa');if(!f){$('app').innerHTML='<p class="err">רכיבי ההתחברות לא נטענו. בדקו את החיבור לאינטרנט ורעננו את הדף.</p>';return;}
+  const f=openFs();if(!f){$('app').innerHTML='<p class="err">רכיבי ההתחברות לא נטענו. בדקו את החיבור לאינטרנט ורעננו את הדף.</p>';return;}
   FS=f.fs;AUTH=f.app.auth();if(window.__EMU__)AUTH.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});
   if(await firstUser(AUTH)){try{return await enter();}catch(e){S.err=errTxt(e);}}
   S.v='login';render();
@@ -114,6 +114,11 @@ async function login(){
   $('lb').disabled=true;$('le').textContent='';
   try{await AUTH.signInWithEmailAndPassword(u,p);await enter();}
   catch(e){S.err='';if($('le')){$('le').textContent=errTxt(e);$('lb').disabled=false;}}
+}
+async function forgot(){
+  const u=$('lu').value.trim(),e=$('le');if(!u){e.textContent='כתבו למעלה את הדוא״ל של התקציב ולחצו שוב.';$('lu').focus();return;}
+  try{await AUTH.sendPasswordResetEmail(u);e.textContent='';$('lok').textContent='אם הכתובת רשומה בתקציב, נשלח אליה מייל לבחירת סיסמה חדשה. כדאי לבדוק גם בדואר הזבל.';}
+  catch(x){$('lok').textContent='';e.textContent=/invalid-email/.test((x&&x.code)||'')?'כתובת הדוא״ל לא תקינה.':errTxt(x);}
 }
 async function enter(){await list();$('out').classList.remove('hidden');}
 async function logout(){S.subs.forEach(f=>f());S.subs=[];await AUTH.signOut();location.reload();}
@@ -127,12 +132,11 @@ async function list(){
 /* ---------- רשימות הכיתות ---------- */
 /* קריאה בלבד, ורק עם ההרשאה שכבר יש למנהל בניהול המוסד */
 async function roster(){
-  if(!NM){NM=openFs('',NM_CONFIG);NM.auth=NM.app.auth();if(window.__EMU__)NM.auth.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});}
-  let inst='';try{inst=localStorage.getItem('tt:inst')||'';}catch(e){}
   const no=()=>new Error('לא נמצאה כניסה לניהול המוסד בדפדפן הזה. היכנסו שם עם "להישאר מחובר" ונסו שוב, או הדביקו את השמות.');
-  if(!inst||inst==='system'||!(await firstUser(NM.auth)))throw no();
-  let cf,cl;try{[cf,cl]=await Promise.all([NM.fs.doc('insts/'+inst+'/store/config').get(),NM.fs.collection('insts/'+inst+'/cls').get()]);}catch(e){throw denied(e)?no():e;}
-  const v=(cf.exists&&cf.data().v)||{},hr=v.homeroom||{},by={};cl.docs.forEach(d=>by[d.id]=d.data().m||{});
+  if(!NM)NM=await new Promise((res,rej)=>{const f=document.createElement('iframe');f.hidden=true;f.title='ניהול המוסד';f.src='names.html';const t=setTimeout(()=>{f.remove();rej({code:'unavailable'});},20000);
+    f.onload=()=>{clearTimeout(t);f.contentWindow.readNames?res(f):(f.remove(),rej({code:'unavailable'}));};document.body.appendChild(f);});
+  const got=await NM.contentWindow.readNames();if(got.code)throw got.code==='no-login'||denied(got)?no():{code:got.code};
+  const v=got.v,hr=v.homeroom||{},by=got.by;
   return (v.classes||[]).map(n=>({n,t:hr[n]||'',names:Object.values(by[keyify(n)]||{}).map(s=>String((s&&s.name)||'').trim()).filter(Boolean).sort(coll.compare)}));
 }
 const lines=t=>String(t||'').split('\n').map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
@@ -250,9 +254,9 @@ function render(){
   S.stale=false;const e=S.err?'<p class="err" role="alert">'+esc(S.err)+'</p>':'';
   $('app').innerHTML=S.v==='login'?vLogin():S.v==='list'?vList()+e:S.v==='form'?vForm(e):S.v==='meet'?vMeet(e):'<p class="mute">טוען…</p>'+e;
 }
-const vLogin=()=>'<form class="card narrow" id="lf"><h2>כניסת מנהל</h2><p class="mute">אותו משתמש וסיסמה כמו בתקציב המוסד</p>'+
+const vLogin=()=>'<form class="card narrow" id="lf"><h2>כניסת מנהל</h2><p class="mute">הדוא״ל והסיסמה של <a href="../budget/">תקציב המוסד</a>, לא של ניהול המוסד</p>'+
   '<label class="fld">דוא״ל<input id="lu" type="email" dir="ltr" autocomplete="username"></label><label class="fld">סיסמה<input id="lp" type="password" dir="ltr" autocomplete="current-password"></label>'+
-  '<button class="btn pri" id="lb" style="width:100%">כניסה</button><p class="err" id="le" role="alert">'+esc(S.err)+'</p></form>';
+  '<button class="btn pri" id="lb" style="width:100%">כניסה</button><button type="button" class="sm" data-a="forgot" style="width:100%;margin-top:8px">שכחתי סיסמה</button><p class="mute" id="lok" role="status" style="margin:4px 0 0"></p><p class="err" id="le" role="alert">'+esc(S.err)+'</p></form>';
 const vList=()=>'<div class="hd"><h2>האסיפות</h2><button class="btn pri" data-a="new">אסיפה חדשה</button></div>'+
   (S.meets.map(m=>'<button class="meet" data-a="open" data-id="'+m.id+'"><span><b>'+esc(m.title)+'</b><span class="mute">'+esc(dateText(m.date))+'</span></span><span class="tag'+(m.open?' on':'')+'">'+(m.open?'ההרשמה פתוחה':'ההרשמה סגורה')+'</span></button>').join('')||
   '<div class="card"><p style="margin:0">עוד אין אסיפות. לוחצים על "אסיפה חדשה", בוחרים תאריך וממלאים את שמות התלמידים.</p></div>');
@@ -296,7 +300,7 @@ function vMeet(e){
 /* ---------- אירועים ---------- */
 async function run(f){if(S.busy)return;S.busy=true;document.body.style.cursor='progress';S.err='';try{await f();}catch(e){S.err=errTxt(e);if(S.v==='load')S.v=S.m?'meet':'list';toast(S.err);render();}finally{S.busy=false;document.body.style.cursor='';}}
 const bkBy=id=>S.bk.find(x=>x.b===id);
-const ACT={
+const ACT={forgot:()=>run(forgot),
   new:()=>run(newForm),list:()=>run(list),open:id=>run(()=>open(id)),save:()=>run(saveForm),edit:()=>editForm(),back:()=>{S.v='meet';S.err='';render();},
   pull:()=>run(async()=>{readForm();await pull();render();}),wipe:()=>run(wipe),toggle:()=>run(()=>ref(S.id).update({open:!S.m.open})),
   pall:()=>printBoards(boards()),pone:()=>printBoards(boards().filter(b=>b.id===S.c)),
