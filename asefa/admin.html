@@ -203,7 +203,7 @@ function boardData(b){
 }
 const kidName=x=>(S.m.cls[x.c]&&S.m.cls[x.c].k[x.k])||'(תלמיד שהוסר)';
 const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'?m='+S.id;
-function message(){const m=S.m;return 'הורים יקרים,\n'+m.title+' תתקיים אי״ה ב'+dateText(m.date)+', בין השעות '+hm(m.from)+'–'+hm(m.to)+'.\nלכל הורה מוקצות '+m.step+' דקות.\n\nלבחירת שעה נכנסים לקישור, בוחרים כיתה ואת שם הבן, ומסמנים שעה פנויה:\n'+link();}
+function message(){const m=S.m;return 'הורים יקרים, שלום וברכה!\n\nלקראת '+m.title+' שתתקיים אי״ה ב'+dateText(m.date)+', בין השעות '+hm(m.from)+'–'+hm(m.to)+', מצורף קישור לשיבוץ שעה לפגישה אישית:\n'+link()+'\n\nנכנסים, בוחרים את הכיתה ואת שם הבן, ומסמנים את השעה שנוחה לכם.\n\nנשמח מאוד לראותכם, לשוחח יחד על הבן היקר ולשתף אתכם בהתקדמותו.\n\nמחכים לכם,\nהנהלת וצוות בית חינוך חב״ד עפולה';}
 
 async function assign(t,kid){
   const c=S.m.cls[kid.c],q=slotKey(c.g,t),b=rnd(24),O=mcol('own').doc(q),K=mcol('kids').doc(kid.id);
