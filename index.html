@@ -29,12 +29,13 @@
     {path:'budget',      name:'תקציב המוסד', desc:'תכנון, הוצאות, חשבוניות והכנסות'},
     {path:'bayit',       name:'תקציב הבית',   desc:'תכנון חודשי, הוצאות, מעשרות וקופות'},
     {path:'hanuka',      name:'מבצע חנוכה',   desc:'תמונות הילדים במבצע (דף מנהל: hanuka/admin.html)'},
+    {path:'asefa/admin.html', name:'אסיפת הורים', desc:'שיבוץ שעות להורים והדפסה לכיתות'},
     {path:'test',        name:'דף ניסיון',   desc:'בדיקה שאתרים חדשים נפתחים'}
   ];
   var list=document.getElementById('list');
   SITES.forEach(function(s){
     var a=document.createElement('a');
-    a.className='site'; a.href='./'+s.path+'/';
+    a.className='site'; a.href='./'+s.path+(/\.html$/.test(s.path)?'':'/');
     var b=document.createElement('b'); b.textContent=s.name;
     var d=document.createElement('span'); d.textContent=s.desc;
     a.appendChild(b); a.appendChild(d); list.appendChild(a);
