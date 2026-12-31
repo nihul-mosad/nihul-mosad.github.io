@@ -1,15 +1,14 @@
 'use strict';
 /* אסיפת הורים — קוד משותף לדף ההורים (index.html) ולדף המנהל (admin.html).
-   הנתונים: insts/{מוסד}/meets/{אסיפה} בפרויקט Firebase של ניהול המוסד. החוקים: firestore.rules במאגר nihul-mosad.
-     {אסיפה}          כותרת, תאריך, שעות, כיתות ושמות התלמידים. נקרא בלי כניסה רק כשההרשמה פתוחה
-     slots/{q}        השעה תפוסה (בלי שם). ציבורי
-     own/{q}          {b} איזה שיבוץ מחזיק בשעה. מנהל בלבד
-     kids/{k}         {b} נעילה: שיבוץ אחד לכל תלמיד. מנהל בלבד
-     bk/{b}           {c,k,t,q,at} השיבוץ. המזהה אקראי ושמור רק אצל ההורה, והוא מה שמאפשר לו לשנות או לבטל
-     priv/map         התאמה בין מזהי התלמידים כאן למזהים במערכת. מנהל בלבד
+   בלי קשר לניהול המוסד: הנתונים בפרויקט Firebase של התקציב (nihul-budget), באוסף נפרד, כמו מבצע חנוכה.
+   החוקים: firestore.rules במאגר budget, בלוק "אסיפת הורים".
+     asefa/{אסיפה}    כותרת, תאריך, שעות, כיתות ושמות התלמידים. נקרא בלי כניסה רק כשההרשמה פתוחה
+       slots/{q}      השעה תפוסה (בלי שם). ציבורי
+       own/{q}        {b} איזה שיבוץ מחזיק בשעה. מנהל בלבד
+       kids/{k}       {b} נעילה: שיבוץ אחד לכל תלמיד. מנהל בלבד
+       bk/{b}         {c,k,t,q,at} השיבוץ. המזהה אקראי ושמור רק אצל ההורה, והוא מה שמאפשר לו לשנות או לבטל
    q = {לוח שעות}_{דקות מחצות}. כיתות עם אותו מחנך יכולות לחלוק לוח שעות אחד. */
-const FB_CONFIG={apiKey:"AIzaSyC1T3SBl84VJ9iMhXTgxpO2N0Vcw5VJpdk",authDomain:"nihul-mosad.firebaseapp.com",projectId:"nihul-mosad",
-  storageBucket:"nihul-mosad.firebasestorage.app",messagingSenderId:"930039998457",appId:"1:930039998457:web:8d22bbc56c2feec9b2ff28"};
+const FB_CONFIG={apiKey:"AIzaSyCOi-AbDw-PI8wgdO6VCFwJoRuSbkxka9Y",authDomain:"nihul-budget.firebaseapp.com",projectId:"nihul-budget",appId:"1:77202976821:web:8acd2a961c4024ac98417c"};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function rnd(n){const A='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',a=new Uint8Array(n);crypto.getRandomValues(a);return Array.from(a,b=>A[b%A.length]).join('');}
@@ -33,10 +32,10 @@ function dateText(isoDate){
     heb=gem(+g('day'))+' '+(/^ב/.test(g('month'))?'':'ב')+g('month')+' '+gem(+g('year')%1000);}catch(e){}
   return day+(heb?', '+heb:'')+' ('+greg+')';
 }
-/* name: דף ההורים רץ תחת שם נפרד, כדי שלא ישתמש בכניסה של המנהל אם הוא מחובר באותו דפדפן */
-function openFs(name){
+/* שם נפרד לכל דף: דף ההורים לא משתמש בכניסה של המנהל, גם אם הוא מחובר באותו דפדפן */
+function openFs(name,cfg){
   if(!window.firebase)return null;
-  const app=name?firebase.initializeApp(FB_CONFIG,name):firebase.initializeApp(FB_CONFIG),fs=app.firestore();
+  const app=name?firebase.initializeApp(cfg||FB_CONFIG,name):firebase.initializeApp(cfg||FB_CONFIG),fs=app.firestore();
   try{fs.settings({experimentalForceLongPolling:true,merge:true});}catch(e){}
   if(window.__EMU__)fs.useEmulator('127.0.0.1',8080);            // בדיקות אוטומטיות בלבד
   return {app,fs};

@@ -48,7 +48,12 @@ main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
 .names li:last-child{border:0}
 .warn{background:#fff6dc;border-radius:12px;padding:10px 14px;margin:10px 0 0}
 .linkbox{direction:ltr;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere;font-size:15px;margin-bottom:12px}
-.scroll{overflow-x:auto}
+.clsg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.clsb{border:1px solid var(--line);border-radius:12px;padding:12px}
+.clsb.off{background:var(--bg)}
+.clsb .top{display:flex;align-items:center;gap:8px;min-height:32px}
+.clsb input[type=checkbox]{width:18px;height:18px}
+.clsb textarea{min-height:190px;resize:vertical;line-height:1.6}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 20px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
 #toast.on{opacity:1}
 #print{display:none}
@@ -74,7 +79,7 @@ main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
 </style>
 </head>
 <body>
-<header class="topbar"><h1 id="ttl">אסיפת הורים</h1><a href="../nihul-mosad/">לניהול המוסד</a></header>
+<header class="topbar"><h1 id="ttl">אסיפת הורים</h1><button class="sm hidden" id="out" style="color:#fff">יציאה</button></header>
 <main id="app"><p class="mute">טוען…</p></main>
 <div id="toast" role="status"></div>
 <div id="print"></div>
@@ -84,97 +89,94 @@ main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
 <script src="core.js"></script>
 <script>
 'use strict';
-/* הדף משתמש בכניסה של ניהול המוסד (אותו אתר ואותו פרויקט): מי שמחובר שם באותו דפדפן נכנס לכאן ישר. */
-const OWNER_EMAIL='admin@nihul-mosad.app';
-let FS,AUTH,INST='',BASE='',INAME='';
+/* כניסת המנהל: המשתמש של תקציב המוסד, כמו במבצע חנוכה. רק מנהל ראשי (role: owner) — נאכף בחוקי האבטחה.
+   NM הוא חיבור לקריאה בלבד לניהול המוסד: אם המנהל כבר מחובר שם באותו דפדפן, אפשר למשוך את שמות הכיתות. */
+const NM_CONFIG={apiKey:"AIzaSyC1T3SBl84VJ9iMhXTgxpO2N0Vcw5VJpdk",authDomain:"nihul-mosad.firebaseapp.com",projectId:"nihul-mosad",appId:"1:930039998457:web:8d22bbc56c2feec9b2ff28"};
+let FS,AUTH,NM=null;
 const S={v:'load',meets:[],id:'',m:null,bk:[],own:{},c:'',f:null,msg:'',err:'',ask:null,busy:false,subs:[]};
-const ref=(...p)=>FS.doc(BASE+'/meets/'+p.join('/'));
+const ref=(...p)=>FS.doc('asefa/'+p.join('/'));
 const mcol=c=>ref(S.id).collection(c);
 const toast=t=>{$('toast').textContent=t;$('toast').classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.remove('on'),3500);};
-const errTxt=e=>denied(e)?'אין הרשאה. ייתכן שחוקי הגישה של אסיפת הורים עוד לא פורסמו ב-Firebase, או שהמשתמש אינו מנהל.':/unavailable|network/.test((e&&e.code)||'')?'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.':/invalid-credential|wrong-password|user-not-found/.test((e&&e.code)||'')?'קוד המוסד, שם המשתמש או הסיסמה לא נכונים.':/too-many/.test((e&&e.code)||'')?'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.':(e&&/[א-ת]/.test(e.message||'')&&e.message)||'משהו השתבש. נסו שוב.';
-function ukey(u){const t=String(u||'').trim().replace(/\s+/g,' ').replace(/[׳']/g,"'").replace(/[״"]/g,'"'),l=t.toLowerCase();
-  return /^[a-z0-9._-]+$/.test(l)?l:'h'+Array.from(new TextEncoder().encode(t)).map(b=>b.toString(16).padStart(2,'0')).join('');}
+const errTxt=e=>denied(e)?'אין הרשאה. ייתכן שחוקי הגישה של אסיפת הורים עוד לא פורסמו, או שהמשתמש אינו מנהל ראשי בתקציב.':/unavailable|network/.test((e&&e.code)||'')?'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.':/invalid-credential|wrong-password|user-not-found/.test((e&&e.code)||'')?'הדוא״ל או הסיסמה לא נכונים.':/too-many/.test((e&&e.code)||'')?'יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.':(e&&/[א-ת]/.test(e.message||'')&&e.message)||'משהו השתבש. נסו שוב.';
 function keyify(x){const t=String(x||'').trim().replace(/\s+/g,' ');if(!t)return '0';const l=t.toLowerCase();if(/^[a-z0-9-]+$/.test(l))return l;return 'h'+Array.from(new TextEncoder().encode(t)).map(b=>b.toString(16).padStart(2,'0')).join('');}
 
 /* ---------- כניסה ---------- */
+const firstUser=a=>new Promise(r=>{const un=a.onAuthStateChanged(x=>{un();r(x);});});
 async function boot(){
-  const f=openFs();if(!f){$('app').innerHTML='<p class="err">רכיבי ההתחברות לא נטענו. בדקו את החיבור לאינטרנט ורעננו את הדף.</p>';return;}
+  const f=openFs('asefa');if(!f){$('app').innerHTML='<p class="err">רכיבי ההתחברות לא נטענו. בדקו את החיבור לאינטרנט ורעננו את הדף.</p>';return;}
   FS=f.fs;AUTH=f.app.auth();if(window.__EMU__)AUTH.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});
-  try{INST=localStorage.getItem('tt:inst')||'';}catch(e){}
-  const u=await new Promise(r=>{const un=AUTH.onAuthStateChanged(x=>{un();r(x);});});
-  if(u&&INST&&INST!=='system'){try{return await enter();}catch(e){S.err=errTxt(e);}}
+  if(await firstUser(AUTH)){try{return await enter();}catch(e){S.err=errTxt(e);}}
   S.v='login';render();
 }
 async function login(){
-  const i=$('li').value.trim().toLowerCase(),u=$('lu').value,p=$('lp').value;
-  if(!/^[a-z0-9-]{2,40}$/.test(i)||!u||!p){S.err='מלאו קוד מוסד, שם משתמש וסיסמה.';$('le').textContent=S.err;return;}
+  const u=$('lu').value.trim(),p=$('lp').value;
+  if(!u||!p){$('le').textContent='מלאו דוא״ל וסיסמה.';return;}
   $('lb').disabled=true;$('le').textContent='';
-  try{
-    await AUTH.setPersistence(firebase.auth.Auth.Persistence.SESSION);
-    const l=await FS.doc('logins/'+i+'_'+ukey(u)).get(),em=l.exists?l.data().email:ukey(u)==='admin'?OWNER_EMAIL:'';
-    if(!em)throw {code:'auth/invalid-credential'};
-    await AUTH.signInWithEmailAndPassword(em,p);INST=i;await enter();
-  }catch(e){if($('le')){$('le').textContent=errTxt(e);$('lb').disabled=false;}}
+  try{await AUTH.signInWithEmailAndPassword(u,p);await enter();}
+  catch(e){S.err='';if($('le')){$('le').textContent=errTxt(e);$('lb').disabled=false;}}
 }
-async function enter(){
-  BASE='insts/'+INST;
-  const s=await FS.doc(BASE).get();if(!s.exists)throw new Error('קוד המוסד לא נמצא.');
-  INAME=s.data().name||'';S.err='';await list();
-}
+async function enter(){await list();$('out').classList.remove('hidden');}
+async function logout(){S.subs.forEach(f=>f());S.subs=[];await AUTH.signOut();location.reload();}
 async function list(){
   S.subs.forEach(f=>f());S.subs=[];S.id='';S.m=null;S.err='';
-  const q=await FS.collection(BASE+'/meets').get();
+  const q=await FS.collection('asefa').get();
   S.meets=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>b.date<a.date?-1:1);
   S.v='list';render();
 }
 
-/* ---------- רשימות מניהול המוסד ---------- */
+/* ---------- רשימות הכיתות ---------- */
+/* קריאה בלבד, ורק עם ההרשאה שכבר יש למנהל בניהול המוסד */
 async function roster(){
-  const [cf,cl]=await Promise.all([FS.doc(BASE+'/store/config').get(),FS.collection(BASE+'/cls').get()]);
+  if(!NM){NM=openFs('',NM_CONFIG);NM.auth=NM.app.auth();if(window.__EMU__)NM.auth.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});}
+  let inst='';try{inst=localStorage.getItem('tt:inst')||'';}catch(e){}
+  const no=()=>new Error('לא נמצאה כניסה לניהול המוסד בדפדפן הזה. היכנסו שם עם "להישאר מחובר" ונסו שוב, או הדביקו את השמות.');
+  if(!inst||inst==='system'||!(await firstUser(NM.auth)))throw no();
+  let cf,cl;try{[cf,cl]=await Promise.all([NM.fs.doc('insts/'+inst+'/store/config').get(),NM.fs.collection('insts/'+inst+'/cls').get()]);}catch(e){throw denied(e)?no():e;}
   const v=(cf.exists&&cf.data().v)||{},hr=v.homeroom||{},by={};cl.docs.forEach(d=>by[d.id]=d.data().m||{});
-  return {name:v.name||INAME,classes:(v.classes||[]).map(n=>({ck:keyify(n),n,t:hr[n]||'',kids:Object.values(by[keyify(n)]||{}).filter(s=>s&&s.id&&String(s.name||'').trim()).map(s=>({id:s.id,name:String(s.name).trim()}))}))};
+  return (v.classes||[]).map(n=>({n,t:hr[n]||'',names:Object.values(by[keyify(n)]||{}).map(s=>String((s&&s.name)||'').trim()).filter(Boolean).sort(coll.compare)}));
+}
+const lines=t=>String(t||'').split('\n').map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean);
+async function pull(quiet){
+  let r;try{r=await roster();}catch(e){if(!quiet)throw e;return;}
+  if(!r.some(c=>c.names.length))return quiet?0:toast('לא נמצאו תלמידים בניהול המוסד');
+  const f=S.f;
+  r.forEach(c=>{const x=f.cl.find(y=>keyify(y.n)===keyify(c.n));if(x)x.txt=c.names.join('\n');else if(!f.edit||!f.lock)f.cl.push({n:c.n,on:c.names.length>0,share:-1,txt:c.names.join('\n')});});
+  // כיתה שאינה קיימת במוסד יורדת מהרשימה; מחנך אחד לשתי כיתות — מציעים לוח שעות משותף
+  if(!f.edit){f.cl=r.map((c,i)=>{const j=c.t?r.findIndex(x=>x.t===c.t):i;return {n:c.n,on:c.names.length>0,share:j<i?j:-1,txt:c.names.join('\n')};});}
+  if(!quiet)toast('השמות נמשכו מניהול המוסד');
 }
 async function newForm(){
   S.v='load';render();
-  const r=await roster();
-  S.f={title:'אסיפת הורים',date:'',from:'17:00',to:'20:30',step:10,name:r.name,cl:r.classes.map((c,i)=>{
-    // מחנך אחד לשתי כיתות: מציעים לוח שעות משותף
-    const j=c.t?r.classes.findIndex(x=>x.t===c.t):i;return Object.assign(c,{on:c.kids.length>0,share:j<i?j:-1});})};
-  S.v='form';render();
+  S.f={title:'אסיפת הורים',date:'',from:'17:00',to:'20:30',step:10,cl:['א','ב','ג','ד','ה'].map(x=>({n:'כיתה '+x+'׳',on:true,share:-1,txt:''}))};
+  await pull(true);S.v='form';render();
 }
-function editForm(){const m=S.m;S.f={edit:1,title:m.title,date:m.date,from:hm(m.from),to:hm(m.to),step:m.step};S.v='form';render();}
-function readForm(){const f=S.f;['title','date','from','to','step'].forEach(k=>{if($('f-'+k))f[k]=$('f-'+k).value;});f.step=+f.step;return f;}
+function editForm(){const m=S.m,cs=clsOf(m);
+  S.f={edit:1,lock:!!(live().length||Object.keys(S.own).length),title:m.title,date:m.date,from:hm(m.from),to:hm(m.to),step:m.step,
+    cl:cs.map(c=>({key:c.id,n:c.n,on:true,share:c.g===c.id?-1:cs.findIndex(x=>x.id===c.g),txt:kidsOf(c).map(k=>k.name).join('\n')}))};S.v='form';render();}
+function readForm(){const f=S.f;['title','date','from','to','step'].forEach(k=>{if($('f-'+k))f[k]=$('f-'+k).value;});f.step=+f.step;
+  document.querySelectorAll('[data-nm]').forEach(t=>f.cl[+t.dataset.nm].txt=t.value);return f;}
 function formTimes(){const f=S.f;return timesOf(toMin(f.from),toMin(f.to),+f.step>=3?+f.step:NaN);}
 async function saveForm(){
-  const f=readForm(),times=formTimes();
-  if(!f.title.trim()||!f.date){S.err='מלאו כותרת ותאריך.';return render();}
-  if(!times.length||times.length>120){S.err='בדקו את השעות ואת משך הפגישה.';return render();}
-  const core={title:f.title.trim(),date:f.date,from:toMin(f.from),to:toMin(f.to),step:f.step,times};
+  const f=readForm(),times=formTimes(),bad=t=>{S.err=t;render();};
+  if(!f.title.trim()||!f.date)return bad('מלאו כותרת ותאריך.');
+  if(!times.length||times.length>120)return bad('בדקו את השעות ואת משך הפגישה.');
+  const on=f.cl.filter(c=>c.on);if(!on.length)return bad('סמנו לפחות כיתה אחת.');
+  const empty=on.find(c=>!lines(c.txt).length);if(empty)return bad('אין שמות ב'+empty.n+'. הדביקו שמות, או הורידו את הסימון מהכיתה.');
+  for(const c of on){const l=lines(c.txt),d=l.find((x,i)=>l.indexOf(x)<i);if(d)return bad('השם '+d+' מופיע פעמיים ב'+c.n+'. הוסיפו סימן שיבדיל ביניהם.');}
+  // תלמיד שהשם שלו לא השתנה שומר על המזהה ועל השעה שלו
+  const booked={};live().forEach(x=>booked[x.k]=1);const cls={},stay=[];let n=0;
+  if(!f.edit)Object.keys(booked).forEach(k=>delete booked[k]);
+  f.cl.forEach(c=>{if(c.key)n=Math.max(n,+c.key.slice(1));});f.cl.forEach(c=>{if(c.on&&!c.key)c.key='c'+(++n);});
+  f.cl.forEach((c,i)=>{if(!c.on)return;const s=f.cl[c.share],prev=(f.edit&&S.m.cls[c.key]&&S.m.cls[c.key].k)||{},id={},k={};
+    Object.keys(prev).forEach(x=>id[prev[x]]=x);lines(c.txt).forEach(nm=>{k[id[nm]||rnd(12)]=nm;});
+    Object.keys(prev).forEach(x=>{if(!k[x]&&booked[x]){k[x]=prev[x];stay.push(prev[x]);}});
+    cls[c.key]={n:c.n,i,g:s&&s.on?s.key:c.key,k};});
+  const core={title:f.title.trim(),date:f.date,cls};
+  if(!f.lock)Object.assign(core,{from:toMin(f.from),to:toMin(f.to),step:f.step,times});
   S.err='';
-  if(f.edit){
-    if(live().length||Object.keys(S.own).length)delete core.times,delete core.from,delete core.to,delete core.step;
-    await ref(S.id).update(core);S.v='meet';render();return toast('נשמר');
-  }
-  const on=f.cl.filter(c=>c.on);if(!on.length){S.err='סמנו לפחות כיתה אחת.';return render();}
-  const cls={},map={};
-  f.cl.forEach((c,i)=>{if(c.on)c.key='c'+(i+1);});
-  f.cl.forEach((c,i)=>{if(!c.on)return;const s=f.cl[c.share],k={};c.kids.forEach(s=>{const id=rnd(12);k[id]=s.name;map[id]=s.id;});
-    cls[c.key]={n:c.n,i,g:s&&s.on?s.key:c.key,ck:c.ck,k};});
-  const id=rnd(12),b=FS.batch();
-  b.set(ref(id),Object.assign(core,{name:f.name,cls,open:true,at:now()}));b.set(ref(id,'priv','map'),{m:map});
-  await b.commit();await open(id);toast('האסיפה נוצרה וההרשמה פתוחה');
-}
-/* עדכון שמות: תלמיד שכבר מופיע שומר על המזהה ועל השעה שלו */
-async function syncNames(){
-  const [r,ps]=await Promise.all([roster(),ref(S.id,'priv','map').get()]),old=(ps.exists&&ps.data().m)||{},map={},cls=JSON.parse(JSON.stringify(S.m.cls));
-  const booked={};live().forEach(x=>booked[x.k]=x);let add=0,rem=0;const stay=[];
-  Object.keys(cls).forEach(c=>{const src=r.classes.find(x=>x.ck===cls[c].ck),prev=cls[c].k;if(!src)return Object.keys(prev).forEach(id=>map[id]=old[id]||'');
-    const k={},rev={};Object.keys(prev).forEach(id=>{rev[old[id]]=id;});
-    src.kids.forEach(s=>{const id=rev[s.id]||rnd(12);if(!rev[s.id])add++;k[id]=s.name;map[id]=s.id;});
-    Object.keys(prev).forEach(id=>{if(k[id])return;if(booked[id]){k[id]=prev[id];map[id]=old[id]||'';stay.push(prev[id]);}else rem++;});
-    cls[c].k=k;});
-  const b=FS.batch();b.update(ref(S.id),{cls});b.set(ref(S.id,'priv','map'),{m:map});await b.commit();
-  toast('השמות עודכנו: '+add+' נוספו, '+rem+' הוסרו'+(stay.length?'. נשארו כי יש להם שעה: '+stay.join(', '):''));
+  if(f.edit){await ref(S.id).update(core);S.msg='';S.v='meet';S.m=Object.assign({},S.m,core);S.msg=message();render();
+    return toast(stay.length?'נשמר. נשארו ברשימה כי יש להם שעה: '+stay.join(', '):'נשמר');}
+  const id=rnd(16);await ref(id).set(Object.assign(core,{open:true,at:now()}));await open(id);toast('האסיפה נוצרה וההרשמה פתוחה');
 }
 
 /* ---------- אסיפה ---------- */
@@ -196,7 +198,7 @@ function boardData(b){
   return {at,kids,left:kids.filter(k=>!has.has(k.id)),done:kids.filter(k=>has.has(k.id)).length};
 }
 const kidName=x=>(S.m.cls[x.c]&&S.m.cls[x.c].k[x.k])||'(תלמיד שהוסר)';
-const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'?m='+INST+'.'+S.id;
+const link=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'?m='+S.id;
 function message(){const m=S.m;return 'הורים יקרים,\n'+m.title+' תתקיים אי״ה ב'+dateText(m.date)+', בין השעות '+hm(m.from)+'–'+hm(m.to)+'.\nלכל הורה מוקצות '+m.step+' דקות.\n\nלבחירת שעה נכנסים לקישור, בוחרים כיתה ואת שם הבן, ומסמנים שעה פנויה:\n'+link();}
 
 async function assign(t,kid){
@@ -226,7 +228,7 @@ async function wipe(){
   if(!confirm('למחוק את האסיפה ואת כל השיבוצים שלה? אי אפשר לשחזר.'))return;
   const id=S.id;S.subs.forEach(f=>f());S.subs=[];
   await ref(id).update({open:false});
-  for(const c of ['slots','own','kids','bk','priv']){const q=await ref(id).collection(c).get();
+  for(const c of ['slots','own','kids','bk']){const q=await ref(id).collection(c).get();
     for(let i=0;i<q.docs.length;i+=400){const b=FS.batch();q.docs.slice(i,i+400).forEach(d=>b.delete(d.ref));await b.commit();}}
   await ref(id).delete();await list();toast('האסיפה נמחקה');
 }
@@ -237,7 +239,7 @@ async function copy(t){
 function printBoards(bs){
   const m=S.m,rh=Math.min(10.5,205/m.times.length).toFixed(2);
   $('print').innerHTML=bs.map(b=>{const d=boardData(b);
-    return '<div class="sheet" style="--rh:'+Math.max(rh,7)+'mm">'+(INST==='afula-banim'?'<img src="logo.png" alt="">':'<div class="org">'+esc(m.name)+'</div>')+'<h2>'+esc(m.title)+' — '+esc(b.n)+'</h2><p>'+esc(dateText(m.date))+'</p><table><thead><tr><th>שעה</th><th>הורי התלמיד</th></tr></thead><tbody>'+
+    return '<div class="sheet" style="--rh:'+Math.max(rh,7)+'mm">'+'<img src="logo.png" alt="">'+'<h2>'+esc(m.title)+' — '+esc(b.n)+'</h2><p>'+esc(dateText(m.date))+'</p><table><thead><tr><th>שעה</th><th>הורי התלמיד</th></tr></thead><tbody>'+
       m.times.map(t=>{const x=d.at[t];return '<tr><td>'+hm(t)+'</td><td>'+(x?'הורי התלמיד '+esc(kidName(x))+(b.cs.length>1?' ('+esc(m.cls[x.c].n)+')':''):S.own[slotKey(b.id,t)]==='x'?'הפסקה':'')+'</td></tr>';}).join('')+'</tbody></table></div>';}).join('');
   const im=[...$('print').querySelectorAll('img')];
   Promise.all(im.map(i=>i.decode?i.decode().catch(()=>{}):0)).then(()=>window.print());
@@ -246,27 +248,32 @@ function printBoards(bs){
 /* ---------- תצוגה ---------- */
 function render(){
   S.stale=false;const e=S.err?'<p class="err" role="alert">'+esc(S.err)+'</p>':'';
-  $('ttl').textContent='אסיפת הורים'+(INAME?' · '+INAME:'');
   $('app').innerHTML=S.v==='login'?vLogin():S.v==='list'?vList()+e:S.v==='form'?vForm(e):S.v==='meet'?vMeet(e):'<p class="mute">טוען…</p>'+e;
 }
-const vLogin=()=>'<form class="card narrow" id="lf"><h2>כניסת מנהל</h2><p class="mute">אותם פרטים כמו בניהול המוסד</p>'+
-  '<label class="fld">קוד מוסד<input id="li" dir="ltr" autocomplete="organization" value="'+esc(INST)+'"></label><label class="fld">שם משתמש<input id="lu" autocomplete="username"></label><label class="fld">סיסמה<input id="lp" type="password" autocomplete="current-password"></label>'+
+const vLogin=()=>'<form class="card narrow" id="lf"><h2>כניסת מנהל</h2><p class="mute">אותו משתמש וסיסמה כמו בתקציב המוסד</p>'+
+  '<label class="fld">דוא״ל<input id="lu" type="email" dir="ltr" autocomplete="username"></label><label class="fld">סיסמה<input id="lp" type="password" dir="ltr" autocomplete="current-password"></label>'+
   '<button class="btn pri" id="lb" style="width:100%">כניסה</button><p class="err" id="le" role="alert">'+esc(S.err)+'</p></form>';
 const vList=()=>'<div class="hd"><h2>האסיפות</h2><button class="btn pri" data-a="new">אסיפה חדשה</button></div>'+
   (S.meets.map(m=>'<button class="meet" data-a="open" data-id="'+m.id+'"><span><b>'+esc(m.title)+'</b><span class="mute">'+esc(dateText(m.date))+'</span></span><span class="tag'+(m.open?' on':'')+'">'+(m.open?'ההרשמה פתוחה':'ההרשמה סגורה')+'</span></button>').join('')||
-  '<div class="card"><p style="margin:0">עוד אין אסיפות. בלחיצה על "אסיפה חדשה" הכיתות והשמות נמשכים מניהול המוסד, ונשאר לבחור תאריך.</p></div>');
+  '<div class="card"><p style="margin:0">עוד אין אסיפות. לוחצים על "אסיפה חדשה", בוחרים תאריך וממלאים את שמות התלמידים.</p></div>');
+function formWarn(){
+  const f=S.f,n=formTimes().length,load=i=>f.cl.reduce((a,c,j)=>a+(c.on&&(j===i||c.share===i)?lines(c.txt).length:0),0);
+  return f.cl.map((c,i)=>c.on&&(c.share<0||!f.cl[c.share].on)&&load(i)>n?'<p class="warn"><b>'+esc([c].concat(f.cl.filter(x=>x.on&&x.share===i)).map(x=>x.n).join(' + '))+':</b> '+load(i)+' תלמידים, אבל רק '+n+' פגישות. כדאי להאריך את השעות או לקצר את הפגישה.</p>':'').join('');
+}
+/* עדכון המספרים בלי לבנות את הטופס מחדש, כדי שלחיצה מיד אחרי הקלדה לא תלך לאיבוד */
+function formCalc(){readForm();const n=$('f-n');if(n)n.textContent=formTimes().length;$('f-warn').innerHTML=formWarn();
+  S.f.cl.forEach((c,i)=>{const x=$('f-c'+i);if(x)x.textContent=lines(c.txt).length;});}
 function vForm(e){
-  const f=S.f,n=formTimes().length,lock=f.edit&&(live().length||Object.keys(S.own).length)?' disabled':'';
-  let h='<div class="card"><h2>'+(f.edit?'עריכת פרטי האסיפה':'אסיפה חדשה')+'</h2><div class="g4 mt"><label class="fld">כותרת<input id="f-title" maxlength="60" value="'+esc(f.title)+'"></label><label class="fld">תאריך<input type="date" id="f-date" value="'+esc(f.date)+'"></label></div>'+
+  const f=S.f,n=formTimes().length,lock=f.lock?' disabled':'',cnt=c=>lines(c.txt).length;
+  return '<div class="card"><h2>'+(f.edit?'עריכת האסיפה והשמות':'אסיפה חדשה')+'</h2><div class="g4 mt"><label class="fld">כותרת<input id="f-title" maxlength="60" value="'+esc(f.title)+'"></label><label class="fld">תאריך<input type="date" id="f-date" value="'+esc(f.date)+'"></label></div>'+
     '<div class="g4"><label class="fld">משעה<input type="time" id="f-from" value="'+esc(f.from)+'"'+lock+'></label><label class="fld">עד שעה<input type="time" id="f-to" value="'+esc(f.to)+'"'+lock+'></label><label class="fld">דקות לכל הורה<input type="number" min="3" max="60" id="f-step" value="'+esc(f.step)+'"'+lock+'></label></div>'+
-    '<p class="mute" style="margin:0">'+(lock?'כבר יש שיבוצים, ולכן אי אפשר לשנות את השעות.':n+' פגישות בכל לוח שעות')+'</p>';
-  if(!f.edit){
-    const load=i=>f.cl.reduce((a,c,j)=>a+(c.on&&(j===i||c.share===i)?c.kids.length:0),0);
-    h+='<h3 class="mt">כיתות (מתוך ניהול המוסד)</h3><div class="scroll"><table class="tbl"><thead><tr><th>כיתה</th><th>תלמידים</th><th>לוח שעות</th></tr></thead><tbody>'+f.cl.map((c,i)=>'<tr><td><label><input type="checkbox" data-on="'+i+'"'+(c.on?' checked':'')+'> <b>'+esc(c.n)+'</b></label></td><td>'+c.kids.length+'</td><td><select class="mini" style="margin:0;max-width:240px" aria-label="לוח השעות של '+esc(c.n)+'" data-sh="'+i+'"'+(c.on&&!f.cl.some(x=>x.on&&x.share===i)?'':' disabled')+'><option value="-1">נפרד</option>'+f.cl.map((x,j)=>j<i&&x.on&&x.share<0?'<option value="'+j+'"'+(c.share===j?' selected':'')+'>משותף עם '+esc(x.n)+'</option>':'').join('')+'</select></td></tr>').join('')+'</tbody></table></div>'+
-      '<p class="mute">בוחרים "משותף" כשאותו מחנך מקבל את ההורים של שתי הכיתות. כך שעה שנתפסה בכיתה אחת נתפסת גם בשנייה.</p>'+
-      f.cl.map((c,i)=>c.on&&(c.share<0||!f.cl[c.share].on)&&load(i)>n?'<p class="warn"><b>'+esc([c].concat(f.cl.filter(x=>x.on&&x.share===i)).map(x=>x.n).join(' + '))+':</b> '+load(i)+' תלמידים, אבל רק '+n+' פגישות. כדאי להאריך את השעות או לקצר את הפגישה.</p>':'').join('');
-  }
-  return h+e+'<div class="acts mt"><button class="btn pri" data-a="save">'+(f.edit?'שמירה':'יצירת האסיפה')+'</button><button class="btn" data-a="'+(f.edit?'back':'list')+'">ביטול</button></div></div>';
+    '<p class="mute" style="margin:0">'+(lock?'כבר יש שיבוצים, ולכן אי אפשר לשנות את השעות ואת חלוקת הלוחות. את השמות אפשר.':'<span id="f-n">'+n+'</span> פגישות בכל לוח שעות')+'</p>'+
+    '<div class="hd mt"><h3>כיתות ושמות התלמידים</h3><button class="btn" data-a="pull">משיכת השמות מניהול המוסד</button></div><p class="mute" style="margin:0 0 12px">שם אחד בכל שורה. אפשר להדביק עמודה שלמה מאקסל.</p>'+
+    '<div class="clsg">'+f.cl.map((c,i)=>'<div class="clsb'+(c.on?'':' off')+'"><label class="top"><input type="checkbox" data-on="'+i+'"'+(c.on?' checked':'')+lock+'> <b>'+esc(c.n)+'</b> <span class="mute"><span id="f-c'+i+'">'+cnt(c)+'</span> תלמידים</span></label>'+
+      (c.on?'<textarea class="mini" data-nm="'+i+'" aria-label="שמות התלמידים ב'+esc(c.n)+'">'+esc(c.txt)+'</textarea><select class="mini" aria-label="לוח השעות של '+esc(c.n)+'" data-sh="'+i+'"'+(f.cl.some(x=>x.on&&x.share===i)?' disabled':lock)+'><option value="-1">לוח שעות נפרד</option>'+f.cl.map((x,j)=>j<i&&x.on&&x.share<0?'<option value="'+j+'"'+(c.share===j?' selected':'')+'>לוח משותף עם '+esc(x.n)+'</option>':'').join('')+'</select>':'')+'</div>').join('')+'</div>'+
+    '<p class="mute">בוחרים "לוח משותף" כשאותו מחנך מקבל את ההורים של שתי הכיתות. כך שעה שנתפסה בכיתה אחת נתפסת גם בשנייה.</p>'+
+    '<div id="f-warn">'+formWarn()+'</div>'+
+    e+'<div class="acts mt"><button class="btn pri" data-a="save">'+(f.edit?'שמירה':'יצירת האסיפה')+'</button><button class="btn" data-a="'+(f.edit?'back':'list')+'">ביטול</button></div></div>';
 }
 function vMeet(e){
   const m=S.m,bs=boards(),b=bs.find(x=>x.id===S.c)||bs[0],d=boardData(b),nt=m.times.length;S.c=b.id;
@@ -283,7 +290,7 @@ function vMeet(e){
     (d.left.length>free.length?'<p class="warn" style="margin:0 0 14px">נשארו '+d.left.length+' תלמידים בלי שעה ורק '+free.length+' שעות פנויות.</p>':'')+
     '<div class="cols"><div class="card"><div class="hd"><h2>'+esc(b.n)+'</h2><button class="btn" data-a="pone">הדפסת הדף לכיתה</button></div><table class="tbl"><tbody>'+m.times.map(row).join('')+'</tbody></table></div>'+
     '<div class="card"><h2>עוד לא נרשמו ('+d.left.length+')</h2>'+(d.left.length?'<ul class="names">'+d.left.map(s=>'<li>'+esc(s.name)+(many?' <span class="mute">'+esc(s.cn)+'</span>':'')+'</li>').join('')+'</ul>':'<p class="mute">כולם נרשמו.</p>')+'</div></div>'+
-    '<div class="acts mt"><button class="btn" data-a="edit">עריכת פרטי האסיפה</button><button class="btn" data-a="sync">עדכון השמות מניהול המוסד</button><button class="btn" data-a="wipe" style="color:var(--err)">מחיקת האסיפה</button></div>';
+    '<div class="acts mt"><button class="btn" data-a="edit">עריכת האסיפה והשמות</button><button class="btn" data-a="wipe" style="color:var(--err)">מחיקת האסיפה</button></div>';
 }
 
 /* ---------- אירועים ---------- */
@@ -291,20 +298,19 @@ async function run(f){if(S.busy)return;S.busy=true;document.body.style.cursor='p
 const bkBy=id=>S.bk.find(x=>x.b===id);
 const ACT={
   new:()=>run(newForm),list:()=>run(list),open:id=>run(()=>open(id)),save:()=>run(saveForm),edit:()=>editForm(),back:()=>{S.v='meet';S.err='';render();},
-  sync:()=>run(syncNames),wipe:()=>run(wipe),toggle:()=>run(()=>ref(S.id).update({open:!S.m.open})),
+  pull:()=>run(async()=>{readForm();await pull();render();}),wipe:()=>run(wipe),toggle:()=>run(()=>ref(S.id).update({open:!S.m.open})),
   pall:()=>printBoards(boards()),pone:()=>printBoards(boards().filter(b=>b.id===S.c)),
   cmsg:()=>copy(S.msg),clink:()=>copy(link()),wa:()=>window.open('https://wa.me/?text='+encodeURIComponent(S.msg),'_blank','noopener'),
   ask:id=>{S.ask=id;render();},noask:()=>{S.ask=null;render();},
   unbook:id=>{const r=bkBy(id);if(r&&confirm('לבטל את השעה '+hm(r.t)+' של '+kidName(r)+'?'))run(()=>unbook(r));},
   block:q=>run(()=>block(q,true)),unblock:q=>run(()=>block(q,false))};
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(b.id==='out')return run(logout);
   if(d.tab){S.c=d.tab;S.ask=null;return render();}if(d.a&&ACT[d.a]){ACT[d.a](d.id);}});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='lf')login();});
-document.addEventListener('input',e=>{if(e.target.id==='msg')S.msg=e.target.value;});
+document.addEventListener('input',e=>{if(e.target.id==='msg')S.msg=e.target.value;else if(S.v==='form'&&(e.target.dataset.nm!=null||/^f-/.test(e.target.id)))formCalc();});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;
   if(d.on!=null){readForm();const c=S.f.cl[+d.on];c.on=t.checked;if(!c.on)S.f.cl.forEach(x=>{if(x.share===+d.on)x.share=-1;});return render();}
   if(d.sh!=null){readForm();S.f.cl[+d.sh].share=+t.value;return render();}
-  if(/^f-(from|to|step)$/.test(t.id)){readForm();return render();}
   if(d.as&&t.value){const k=boardData(boards().find(b=>b.id===S.c)).left.find(x=>x.id===t.value);t.blur();return run(()=>assign(+d.as,k));}
   if(d.mv&&t.value){const r=bkBy(d.mv);S.ask=null;t.blur();return run(()=>move(r,+t.value));}
 });

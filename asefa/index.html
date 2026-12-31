@@ -50,7 +50,7 @@ section h2{font-size:19px;margin-bottom:12px}
 </style>
 </head>
 <body>
-<header class="brand" id="brand"></header>
+<header class="brand"><img src="logo.png" alt="בית חינוך חב״ד — ת״ת חב״ד עפולה" width="1000" height="232"></header>
 <main><div class="head" id="head"></div><div id="mine"></div><div id="view" aria-live="polite"><p class="mute">טוען…</p></div><p class="err" id="err" role="alert"></p></main>
 <div class="bar hidden" id="bar"><button id="save"></button></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -58,8 +58,7 @@ section h2{font-size:19px;margin-bottom:12px}
 <script src="core.js"></script>
 <script>
 'use strict';
-const TOK=(new URLSearchParams(location.search).get('m')||'').trim(),CUT=TOK.lastIndexOf('.');
-const INST=TOK.slice(0,Math.max(CUT,0)),MID=TOK.slice(CUT+1),KEY='asefa:'+TOK;
+const MID=(new URLSearchParams(location.search).get('m')||'').trim(),KEY='asefa:'+MID;
 let REF=null,M=null,CLOSED=false,TAKEN=null,BUSY=false;
 const P={c:'',k:'',t:0,move:null,adding:false};
 /* השיבוצים של ההורה הזה, בטלפון שלו בלבד: [{b,c,k,t,q,name,cn}] */
@@ -170,11 +169,10 @@ document.addEventListener('click',e=>{
 });
 
 function start(){
-  $('brand').innerHTML=INST==='afula-banim'?'<img src="logo.png" alt="בית חינוך חב״ד — ת״ת חב״ד עפולה" width="1000" height="232">':'<b>אסיפת הורים</b>';
-  if(!/^[a-z0-9-]{2,40}$/.test(INST)||!/^[A-Za-z0-9]{8,40}$/.test(MID)){$('view').innerHTML='<div class="card"><h2>הקישור לא שלם</h2><p class="mute">היכנסו דרך הקישור המלא שנשלח אליכם.</p></div>';return;}
+  if(!/^[A-Za-z0-9]{8,40}$/.test(MID)){$('view').innerHTML='<div class="card"><h2>הקישור לא שלם</h2><p class="mute">היכנסו דרך הקישור המלא שנשלח אליכם.</p></div>';return;}
   const f=openFs('parents');
   if(!f){$('view').innerHTML='<div class="card"><h2>הדף לא נטען</h2><p class="mute">בדקו את החיבור לאינטרנט ורעננו את הדף.</p></div>';return;}
-  REF=f.fs.doc('insts/'+INST+'/meets/'+MID);
+  REF=f.fs.doc('asefa/'+MID);
   render();listen();if(MINE.length)syncMine();
   setTimeout(()=>{if(!M&&!CLOSED)fail('הטעינה מתעכבת. בדקו את החיבור לאינטרנט, או רעננו את הדף.');},15000);
 }
@@ -183,7 +181,6 @@ function listen(){
   REF.onSnapshot(s=>{
     if(!s.exists)return;
     M=s.data();CLOSED=false;fail('');
-    if(INST!=='afula-banim')$('brand').innerHTML='<b>'+esc(M.name)+'</b>';
     if(P.t&&!M.times.includes(P.t))P.t=0;
     render();
   },e=>{if(denied(e)){CLOSED=true;$('err').textContent='';render();}else setTimeout(listen,Math.min(30000,2000*++retry));});
