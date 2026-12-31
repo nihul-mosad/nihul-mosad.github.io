@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>אסיפת הורים — דף המנהל</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <style>
 .topbar{background:var(--purple);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .topbar h1{font-size:20px;flex:1}
@@ -85,7 +85,7 @@ main{max-width:1080px;margin:0 auto;padding:20px 16px 60px}
 <div id="print"></div>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="core.js"></script>
+<script src="core.js?v=2"></script>
 <script>
 'use strict';
 /* כניסת המנהל: המשתמש של תקציב המוסד, כמו במבצע חנוכה. רק מנהל ראשי (role: owner) — נאכף בחוקי האבטחה.
@@ -132,7 +132,7 @@ async function list(){
 /* קריאה בלבד, ורק עם ההרשאה שכבר יש למנהל בניהול המוסד */
 async function roster(){
   const no=()=>new Error('לא נמצאה כניסה לניהול המוסד בדפדפן הזה. היכנסו שם עם "להישאר מחובר" ונסו שוב, או הדביקו את השמות.');
-  if(!NM)NM=await new Promise((res,rej)=>{const f=document.createElement('iframe');f.hidden=true;f.title='ניהול המוסד';f.src='names.html';const t=setTimeout(()=>{f.remove();rej({code:'unavailable'});},20000);
+  if(!NM)NM=await new Promise((res,rej)=>{const f=document.createElement('iframe');f.hidden=true;f.title='ניהול המוסד';f.src='names.html?v=2';const t=setTimeout(()=>{f.remove();rej({code:'unavailable'});},20000);
     f.onload=()=>{clearTimeout(t);f.contentWindow.readNames?res(f):(f.remove(),rej({code:'unavailable'}));};document.body.appendChild(f);});
   const got=await NM.contentWindow.readNames();if(got.code)throw got.code==='no-login'||denied(got)?no():{code:got.code};
   const v=got.v,hr=v.homeroom||{},by=got.by;
