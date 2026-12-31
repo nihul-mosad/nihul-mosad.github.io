@@ -53,13 +53,11 @@ section h2{font-size:19px;margin-bottom:12px}
 <header class="brand"><img src="logo.png" alt="בית חינוך חב״ד — ת״ת חב״ד עפולה" width="1000" height="232"></header>
 <main><div class="head" id="head"></div><div id="mine"></div><div id="view" aria-live="polite"><p class="mute">טוען…</p></div><p class="err" id="err" role="alert"></p></main>
 <div class="bar hidden" id="bar"><button id="save"></button></div>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
 <script src="core.js"></script>
 <script>
 'use strict';
 const MID=(new URLSearchParams(location.search).get('m')||'').trim(),KEY='asefa:'+MID;
-let REF=null,M=null,CLOSED=false,TAKEN=null,BUSY=false;
+let FS=null,REF=null,M=null,CLOSED=false,TAKEN=null,BUSY=false;
 const P={c:'',k:'',t:0,move:null,adding:false};
 /* השיבוצים של ההורה הזה, בטלפון שלו בלבד: [{b,c,k,t,q,name,cn}] */
 let MINE=[];try{MINE=JSON.parse(localStorage.getItem(KEY)||'[]');}catch(e){}
@@ -68,7 +66,7 @@ const shown=()=>MINE.filter(x=>!x.pend);
 const fail=t=>{$('err').textContent=t||'';if(t)$('err').scrollIntoView({block:'nearest'});};
 
 /* מה כתוב בשרת על שיבוץ: אובייקט, null אם אינו קיים, undefined אם אין תשובה */
-async function readBk(b){try{const s=await REF.collection('bk').doc(b).get({source:'server'});return s.exists&&s.data().q?s.data():null;}catch(e){return undefined;}}
+async function readBk(b){try{const s=await REF.collection('bk').doc(b).get();return s.exists&&s.data().q?s.data():null;}catch(e){return undefined;}}
 async function syncMine(){
   const gone=[];
   for(const x of MINE.slice()){const d=await readBk(x.b);if(d===undefined)continue;
@@ -85,15 +83,20 @@ async function save(){
     b.update(R('bk',rec.b),{t:P.t,q:q,at:now()});b.delete(R('own',rec.q));b.delete(R('slots',rec.q));
     b.set(R('own',q),{b:rec.b});b.set(R('slots',q),{x:1});
   }else{
-    rec={b:rnd(24),c:P.c,k:P.k,t:P.t,q:q,name:M.cls[P.c].k[P.k],cn:M.cls[P.c].n,pend:1};
+    // ניסיון קודם שלא ידוע אם נשמר: משתמשים באותו מזהה, כדי שלא ייווצר שיבוץ כפול
+    rec=MINE.find(x=>x.pend&&x.k===P.k);if(!rec){rec={b:rnd(24),pend:1};MINE.push(rec);}
+    Object.assign(rec,{c:P.c,k:P.k,t:P.t,q:q,name:M.cls[P.c].k[P.k],cn:M.cls[P.c].n});
     b.set(R('bk',rec.b),{c:P.c,k:P.k,t:P.t,q:q,at:now()});b.set(R('own',q),{b:rec.b});b.set(R('slots',q),{x:1});b.set(R('kids',P.k),{b:rec.b});
-    MINE.push(rec);keep();                                   // נשמר לפני השליחה, כדי שניתוק באמצע לא יאבד את השיבוץ
+    keep();                                   // נשמר לפני השליחה, כדי שניתוק באמצע לא יאבד את השיבוץ
   }
   const t=P.t,ok=await send(b,async()=>{const d=await readBk(rec.b);return !!d&&d.q===q;});
   if(ok){rec.t=t;rec.q=q;delete rec.pend;keep();reset();fail('');render();scrollTo(0,0);return;}
   if(ok===undefined)return render();
-  if(!P.move){MINE=MINE.filter(x=>x!==rec);keep();}
-  let taken=false;try{taken=(await R('slots',q).get({source:'server'})).exists;}catch(e){}
+  if(!P.move){const d=await readBk(rec.b);
+    if(d){rec.t=d.t;rec.q=d.q;delete rec.pend;keep();reset();render();fail('השעה '+hm(d.t)+' כבר נשמרה בניסיון הקודם.');return;}
+    MINE=MINE.filter(x=>x!==rec);keep();}
+  await poll();
+  let taken=false;try{taken=(await R('slots',q).get()).exists;}catch(e){}
   const nm=M&&M.cls[P.c]&&M.cls[P.c].k[P.k];P.t=0;render();
   if(CLOSED)return;
   fail(taken?'השעה '+hm(t)+' נתפסה ממש עכשיו. בחרו שעה אחרת.':'כבר נקבעה שעה להורי התלמיד '+nm+' ממכשיר אחר. לשינוי פנו להנהלה.');
@@ -106,7 +109,7 @@ async function cancel(rec){
   if(ok){MINE=MINE.filter(x=>x!==rec);keep();reset();fail('');render();}
   else if(ok===false){render();fail('הביטול לא נשמר. נסו שוב, או פנו להנהלה.');}
 }
-const firestoreBatch=()=>REF.firestore.batch();
+const firestoreBatch=()=>FS.batch();
 /* true נשמר, false נדחה, undefined לא ידוע */
 async function send(batch,check){
   BUSY=true;fail('');render();
@@ -155,14 +158,14 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||BUSY)return;
   if(b.id==='save')return save();
   const d=b.dataset,rec=d.b&&MINE.find(x=>x.b===d.b);fail('');
-  if(d.c){P.c=d.c;P.k='';P.t=0;}
-  else if(d.k){P.k=d.k;P.t=0;}
+  if(d.c){P.c=d.c;P.k='';P.t=0;TAKEN=null;poll();}
+  else if(d.k){P.k=d.k;P.t=0;poll();}
   else if(d.t){P.t=P.t===+d.t?0:+d.t;return render();}
   else if(d.a==='c'){P.c=P.k='';P.t=0;}
   else if(d.a==='k'){P.k='';P.t=0;}
   else if(d.a==='add'){reset();P.adding=true;}
   else if(d.a==='stop')reset();
-  else if(d.a==='move'){reset();P.move=rec;P.c=rec.c;P.k=rec.k;}
+  else if(d.a==='move'){reset();P.move=rec;P.c=rec.c;P.k=rec.k;TAKEN=null;poll();}
   else if(d.a==='cancel')return cancel(rec);
   else return;
   render();scrollTo(0,0);
@@ -170,25 +173,28 @@ document.addEventListener('click',e=>{
 
 function start(){
   if(!/^[A-Za-z0-9]{8,40}$/.test(MID)){$('view').innerHTML='<div class="card"><h2>הקישור לא שלם</h2><p class="mute">היכנסו דרך הקישור המלא שנשלח אליכם.</p></div>';return;}
-  const f=openFs('parents');
-  if(!f){$('view').innerHTML='<div class="card"><h2>הדף לא נטען</h2><p class="mute">בדקו את החיבור לאינטרנט ורעננו את הדף.</p></div>';return;}
-  REF=f.fs.doc('asefa/'+MID);
-  render();listen();if(MINE.length)syncMine();
-  setTimeout(()=>{if(!M&&!CLOSED)fail('הטעינה מתעכבת. בדקו את החיבור לאינטרנט, או רעננו את הדף.');},15000);
+  FS=openFs(FB_CONFIG.projectId);REF=FS.doc('asefa/'+MID);
+  render();poll();if(MINE.length)syncMine();
+  // רענון השעות רק כשבוחרים שעה והדף גלוי
+  setInterval(()=>{if(!document.hidden&&!BUSY&&(!M||(P.c&&!CLOSED)))poll();},7000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
 }
-let retry=0;
-function listen(){
-  REF.onSnapshot(s=>{
-    if(!s.exists)return;
-    M=s.data();CLOSED=false;fail('');
+let POLL=null,misses=0;
+function poll(){return POLL||(POLL=load().finally(()=>{POLL=null;}));}
+async function load(){
+  try{
+    const s=await REF.get();if(!s.exists)throw {code:'permission-denied'};
+    M=s.data();CLOSED=false;if(misses){misses=0;fail('');}
     if(P.t&&!M.times.includes(P.t))P.t=0;
+    const c=M.cls[P.c];
+    if(c){const g=c.g,q=await REF.collection('slots').prefix(g+'_');if(!M.cls[P.c]||M.cls[P.c].g!==g)return;
+      TAKEN=new Set(q.docs.map(d=>d.id));
+      if(P.t&&!BUSY&&TAKEN.has(slotKey(g,P.t))){const t=P.t;P.t=0;render();fail('השעה '+hm(t)+' נתפסה ממש עכשיו. בחרו שעה אחרת.');return;}}
     render();
-  },e=>{if(denied(e)){CLOSED=true;$('err').textContent='';render();}else setTimeout(listen,Math.min(30000,2000*++retry));});
-  REF.collection('slots').onSnapshot(s=>{
-    TAKEN=new Set(s.docs.map(d=>d.id));
-    if(P.t&&!BUSY&&M&&M.cls[P.c]&&TAKEN.has(slotKey(M.cls[P.c].g,P.t))){const t=P.t;P.t=0;render();fail('השעה '+hm(t)+' נתפסה ממש עכשיו. בחרו שעה אחרת.');}
-    else render();
-  },()=>{});
+  }catch(e){
+    if(denied(e)){CLOSED=true;$('err').textContent='';render();}
+    else if(++misses>1)fail('אין חיבור לשרת. בדקו את האינטרנט. מנסים שוב…');
+  }
 }
 start();
 </script>
