@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="he"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>שמות הכיתות</title></head><body>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="core.js"></script>
+<script>
+'use strict';
+/* נטען במסגרת נסתרת מדף המנהל. קורא בלבד מניהול המוסד, ורק עם הכניסה שכבר קיימת בדפדפן. לא כותב כלום. */
+const f=openFs('',{apiKey:"AIzaSyC1T3SBl84VJ9iMhXTgxpO2N0Vcw5VJpdk",authDomain:"nihul-mosad.firebaseapp.com",projectId:"nihul-mosad",appId:"1:930039998457:web:8d22bbc56c2feec9b2ff28"});
+if(f){
+  const auth=f.app.auth();if(window.__EMU__)auth.useEmulator('http://127.0.0.1:9099',{disableWarnings:true});
+  window.nmAuth=auth;
+  window.readNames=async()=>{
+    let inst='';try{inst=localStorage.getItem('tt:inst')||'';}catch(e){}
+    const u=await new Promise(r=>{const un=auth.onAuthStateChanged(x=>{un();r(x);});});
+    if(!u||!inst||inst==='system')return {code:'no-login'};
+    try{const b='insts/'+inst,[c,l]=await Promise.all([f.fs.doc(b+'/store/config').get(),f.fs.collection(b+'/cls').get()]),by={};
+      l.docs.forEach(d=>by[d.id]=d.data().m||{});return {v:(c.exists&&c.data().v)||{},by};}
+    catch(e){return {code:(e&&e.code)||'unavailable'};}
+  };
+}
+</script></body></html>
