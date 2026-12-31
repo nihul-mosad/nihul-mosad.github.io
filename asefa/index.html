@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://nihul-mosad.github.io/asefa/share.jpg">
 <title>אסיפת הורים — בחירת שעה</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;600;700&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <style>
 main{max-width:560px;margin:0 auto;padding:16px 14px 110px}
 .head{padding:4px 4px 16px}
@@ -53,10 +53,10 @@ section h2{font-size:19px;margin-bottom:12px}
 <header class="brand"><img src="logo.png" alt="בית חינוך חב״ד — ת״ת חב״ד עפולה" width="1000" height="232"></header>
 <main><div class="head" id="head"></div><div id="mine"></div><div id="view" aria-live="polite"><p class="mute">טוען…</p></div><p class="err" id="err" role="alert"></p></main>
 <div class="bar hidden" id="bar"><button id="save"></button></div>
-<script src="core.js"></script>
+<script src="core.js?v=3"></script>
 <script>
 'use strict';
-const MID=(new URLSearchParams(location.search).get('m')||'').trim(),KEY='asefa:'+MID;
+const QS=new URLSearchParams(location.search),MID=(QS.get('m')||'').trim(),PK=(QS.get('k')||'').trim(),KEY='asefa:'+MID+(PK?'.'+PK:'');
 let FS=null,REF=null,M=null,CLOSED=false,TAKEN=null,BUSY=false;
 const P={c:'',k:'',t:0,move:null,adding:false};
 /* השיבוצים של ההורה הזה, בטלפון שלו בלבד: [{b,c,k,t,q,name,cn}] */
@@ -121,16 +121,20 @@ async function send(batch,check){
     setTimeout(()=>fail('אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.'),0);return undefined;
   }finally{clearTimeout(slow);BUSY=false;}
 }
-function reset(){P.c=P.k='';P.t=0;P.move=null;P.adding=false;}
+function reset(){P.c=P.k='';P.t=0;P.move=null;P.adding=false;mineOnly();}
+/* זימון אישי: הקישור כבר יודע מי התלמיד */
+function mineOnly(){if(M&&M.inv&&M.cls.c1.k[PK]){P.c='c1';P.k=PK;}}
 
 function render(){
   const m=M||{};
-  $('head').innerHTML='<h1>'+esc(m.title||'אסיפת הורים')+'</h1>'+(m.date?'<p>'+esc(dateText(m.date))+'<br>בין השעות '+hm(m.from)+'–'+hm(m.to)+' · '+m.step+' דקות לכל הורה</p>':'');
+  $('head').innerHTML='<h1>'+esc(m.title||'אסיפת הורים')+'</h1>'+(m.date?'<p>'+esc(dateText(m.date))+'<br>'+(m.inv?'פגישה של '+m.step+' דקות':'בין השעות '+hm(m.from)+'–'+hm(m.to)+' · '+m.step+' דקות לכל הורה')+'</p>':'');
   $('mine').innerHTML=shown().map((x,i)=>P.move&&P.move!==x?'':'<div class="card mine"><small>'+(P.move?'השעה הנוכחית':'השעה שלכם נשמרה')+'</small><div class="at">'+hm(x.t)+'</div><strong>הורי התלמיד '+esc(x.name)+'</strong><small>'+esc(x.cn)+'</small>'+
     (CLOSED||!M?'':'<div class="acts">'+(P.move?'<button class="link" data-a="stop">להשאיר את השעה הזו</button>':'<button class="link" data-a="move" data-b="'+x.b+'">שינוי שעה</button><button class="link" data-a="cancel" data-b="'+x.b+'">ביטול</button>')+'</div>')+'</div>').join('');
   let h='';
   if(CLOSED)h='<div class="card"><h2>ההרשמה סגורה</h2><p class="mute">'+(shown().length?'השעה שנשמרה מופיעה למעלה. לשינוי פנו להנהלה.':'לא ניתן לבחור שעה כרגע. לשאלות פנו להנהלה.')+'</p></div>';
   else if(!M)h='<p class="mute">טוען…</p>';
+  else if(M.inv&&!M.cls.c1.k[PK])h='<div class="card"><h2>הקישור לא שלם</h2><p class="mute">היכנסו דרך הקישור המלא שנשלח אליכם.</p></div>';
+  else if(M.inv&&shown().length&&!P.move)h='';
   else if(shown().length&&!P.move&&!P.adding)h='<button class="btn wide" data-a="add">יש לי בן נוסף בתלמוד תורה</button>';
   else h=steps();
   $('view').innerHTML=h;
@@ -141,18 +145,19 @@ function steps(){
   const c=M.cls[P.c],row=(a,l,v)=>'<section class="card picked"><div><small>'+l+'</small><b>'+esc(v)+'</b></div><button class="link" data-a="'+a+'">שינוי</button></section>';
   if(!c)return '<section class="card"><h2>באיזו כיתה הבן לומד?</h2><div class="cls">'+clsOf(M).map(x=>'<button data-c="'+x.id+'">'+esc(x.n)+'</button>').join('')+'</div></section>'+
     (P.adding?'<button class="btn wide" data-a="stop">חזרה</button>':'');
-  let h=P.move?'':row('c','כיתה',c.n);
+  const inv=!!M.inv;let h=P.move||inv?'':row('c','כיתה',c.n);
   if(!c.k[P.k]&&!P.move){
     const mine=new Set(MINE.map(x=>x.k)),ks=kidsOf(c).filter(k=>!mine.has(k.id));
     return h+'<section class="card"><h2>אני ההורה של…</h2><div class="kids">'+(ks.map(k=>'<button data-k="'+k.id+'">'+esc(k.name)+'</button>').join('')||'<p class="mute">אין שמות נוספים בכיתה הזו.</p>')+'</div></section>';
   }
-  if(!P.move)h+=row('k','אני ההורה של',c.k[P.k]);
+  if(inv&&!P.move)h+='<section class="card picked"><div><small>הורי התלמיד</small><b>'+esc(c.k[P.k])+'</b></div></section>';
+  else if(!P.move)h+=row('k','אני ההורה של',c.k[P.k]);
   h+='<section class="card"><h2>'+(P.move?'בחרו שעה חדשה':'בחרו שעה')+'</h2>';
   if(!TAKEN)return h+'<p class="mute">טוען את השעות…</p></section>';
-  const free=M.times.filter(t=>!TAKEN.has(slotKey(c.g,t)));
-  h+=free.length?'<div class="legend"><span><i></i>פנוי</span><span><i class="t"></i>משובץ</span></div>':'<p class="mute">כל השעות נתפסו. פנו להנהלה.</p>';
-  return h+'<div class="times">'+M.times.map(t=>{const x=TAKEN.has(slotKey(c.g,t)),sib=shown().find(y=>y.t===t&&y!==P.move);
-    return '<button data-t="'+t+'"'+(x||BUSY?' disabled':'')+' aria-pressed="'+(P.t===t)+'"><b>'+hm(t)+'</b><span>'+(x?(P.move&&P.move.t===t?'השעה שלכם':'משובץ'):sib?'אתם אצל '+esc(sib.cn):'פנוי')+'</span></button>';}).join('')+'</div></section>';
+  const free=boardTimes(M,c.g).filter(t=>!TAKEN.has(slotKey(c.g,t))),list=inv?free:boardTimes(M,c.g);
+  h+=free.length?(inv?'':'<div class="legend"><span><i></i>פנוי</span><span><i class="t"></i>משובץ</span></div>'):'<p class="mute">כל השעות נתפסו. פנו להנהלה.</p>';
+  return h+'<div class="times">'+list.map(t=>{const x=TAKEN.has(slotKey(c.g,t)),sib=shown().find(y=>y.t===t&&y!==P.move);
+    return '<button data-t="'+t+'"'+(x||BUSY?' disabled':'')+' aria-pressed="'+(P.t===t)+'"><b>'+hm(t)+'</b><span>'+(x?(P.move&&P.move.t===t?'השעה שלכם':'משובץ'):sib?'אתם אצל '+esc(sib.cn):'פנוי')+'</span></button>';}).join('')+'</div></section>'+(inv?'':'<p class="mute" style="text-align:center;font-size:15px">צריכים שעה אחרת או פגישה נפרדת? פנו להנהלה, ונתאם באופן אישי.</p>');
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||BUSY)return;
@@ -176,7 +181,7 @@ function start(){
   FS=openFs(FB_CONFIG.projectId);REF=FS.doc('asefa/'+MID);
   render();poll();if(MINE.length)syncMine();
   // רענון השעות רק כשבוחרים שעה והדף גלוי
-  setInterval(()=>{if(!document.hidden&&!BUSY&&(!M||(P.c&&!CLOSED)))poll();},7000);
+  setInterval(()=>{if(!document.hidden&&!BUSY&&(!M||(P.c&&!CLOSED&&!(M.inv&&shown().length&&!P.move))))poll();},7000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
 }
 let POLL=null,misses=0;
@@ -185,7 +190,8 @@ async function load(){
   try{
     const s=await REF.get();if(!s.exists)throw {code:'permission-denied'};
     M=s.data();CLOSED=false;if(misses){misses=0;fail('');}
-    if(P.t&&!M.times.includes(P.t))P.t=0;
+    if(M.inv&&!P.c)mineOnly();
+    if(P.t&&M.cls[P.c]&&!boardTimes(M,M.cls[P.c].g).includes(P.t))P.t=0;
     const c=M.cls[P.c];
     if(c){const g=c.g,q=await REF.collection('slots').prefix(g+'_');if(!M.cls[P.c]||M.cls[P.c].g!==g)return;
       TAKEN=new Set(q.docs.map(d=>d.id));
