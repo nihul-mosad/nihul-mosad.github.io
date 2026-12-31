@@ -1,5 +1,5 @@
 // EMU=1: מול האמולטור עם החוקים האמיתיים. בלי: מאגר מדומה.
-import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import {pathToFileURL} from 'node:url';
+import {rest} from './rest.mjs';import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {createRequire} from 'node:module';import {pathToFileURL} from 'node:url';
 const SN=process.env.SN,SITE=process.env.SITE,EMU=!!process.env.EMU,OUT=process.env.OUT||'/tmp/e2e/shots';
 const req=createRequire(SN+'/package.json');const {chromium}=req('playwright');
 const {buildSeed,USERS}=await import(pathToFileURL(SN+'/seed.mjs'));fs.mkdirSync(OUT,{recursive:true});
@@ -8,17 +8,13 @@ const srv=http.createServer((q,r)=>{let p=path.join(SITE,decodeURIComponent(q.ur
   r.writeHead(200,{'content-type':{'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png'}[path.extname(p)]||'x/x'});let b=fs.readFileSync(p);if(/core\.js$|names\.html$/.test(p))b=String(b).replace(/projectId:"nihul-\w+"/g,'projectId:"demo-nihul"');r.end(b);}).listen(0,'127.0.0.1');
 await new Promise(r=>srv.on('listening',r));const URL0='http://127.0.0.1:'+srv.address().port+'/asefa/';
 const br=await chromium.launch({executablePath:process.env.CHROME||undefined,env:{...process.env,LANG:'C.UTF-8'}});const errs=[];
-const store={docs:{},users:{}};if(!EMU){const s=buildSeed();store.docs=s.docs;store.users=s.users;}
+const UT={};let OFF=false;const store={docs:{},users:{}};if(!EMU){const s=buildSeed();store.docs=s.docs;store.users=s.users;}
 const fake=fs.readFileSync(new URL('./fake.js',import.meta.url),'utf8');
 async function ctx(w,h,mobile){const c=await br.newContext({viewport:{width:w,height:h},isMobile:!!mobile,hasTouch:!!mobile,locale:'he-IL',timezoneId:'Asia/Jerusalem'});
   if(!EMU){await c.exposeFunction('__db',(op,a)=>{const D=store.docs;
-    if(op==='get')return D[a]===undefined?null:D[a];
-    if(op==='list')return Object.keys(D).filter(k=>k.startsWith(a+'/')&&k.split('/').length===a.split('/').length+1).map(k=>[k,D[k]]);
-    if(op==='login')return store.users[a[0]]&&store.users[a[0]].password===a[1]?store.users[a[0]].uid:null;
-    if(op==='commit'){const {ops,anon}=a;if(anon)for(const o of ops)if(o.t==='set'&&D[o.p]!==undefined)return 'permission-denied';
-      for(const o of ops){if(o.t==='set')D[o.p]=o.d;else if(o.t==='update')D[o.p]={...D[o.p],...o.d};else delete D[o.p];}return '';}});}
+    if(op==='login')return store.users[a[0]]&&store.users[a[0]].password===a[1]?store.users[a[0]].uid:null;});}
   await c.addInitScript(e=>{if(e)window.__EMU__=1;localStorage.setItem('tt:inst','demo');},EMU);
-  await c.route(/^https?:\/\/(?!127\.0\.0\.1)/,r=>{const m=/firebasejs\/[^/]+\/(.+)$/.exec(r.request().url());
+  await c.route(/^https?:\/\/(?!127\.0\.0\.1)/,r=>{if(/firestore\.googleapis/.test(r.request().url())){if(/channel/.test(r.request().url()))errs.push('ערוץ חסום בנטפרי');return EMU?r.abort():OFF?r.abort():r.fulfill(rest(store.docs,UT,r.request()));}const m=/firebasejs\/[^/]+\/(.+)$/.exec(r.request().url());
     if(!m)return r.abort();if(EMU)return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(SN+'/node_modules/firebase/'+m[1])});
     return r.fulfill({contentType:'text/javascript',body:m[1].includes('app-compat')?fake:''});});
   const p=await c.newPage();p.on('pageerror',e=>errs.push(e.message));p.on('dialog',d=>d.accept());return p;}
@@ -41,26 +37,27 @@ await Promise.all([P.click('#save'),Q.click('#save')]);
 await P.waitForFunction(()=>!BUSY&&(MINE.length||document.getElementById('err').textContent));await Q.waitForFunction(()=>!BUSY&&(MINE.length||document.getElementById('err').textContent));
 const w=[await P.evaluate(()=>MINE.length),await Q.evaluate(()=>MINE.length)];ok(w[0]+w[1]===1,'שתי שמירות באותו רגע: רק אחת הצליחה '+w);
 const [W,L]=w[0]?[P,Q]:[Q,P];await sees(W,'השעה שלכם נשמרה');await shot(W,'p4');await shot(L,'p5');ok((await L.textContent('#err')).includes('נתפסה'),'המפסיד קיבל הודעה');
-ok(await L.locator('[data-t="1040"]').isDisabled(),'17:20 מוצג משובץ');
+await L.evaluate(()=>poll());ok(await L.locator('[data-t="1040"]').isDisabled(),'17:20 מוצג משובץ');
 await L.click('[data-t="1050"]');await L.click('#save');await sees(L,'השעה שלכם נשמרה');
 await W.getByText('שינוי שעה').click();await W.click('[data-t="1100"]');await shot(W,'p6');await W.click('#save');await W.waitForFunction(()=>MINE[0].t===1100&&!BUSY);ok(true,'שינוי שעה');
-const X=await ctx(375,740,1);await X.goto(url);await X.click('[data-c=c1]');await X.locator('[data-k]').first().click();ok(await X.locator('[data-t="1040"]').isEnabled(),'השעה הישנה התפנתה');
+const X=await ctx(375,740,1);await X.goto(url);await X.click('[data-c=c1]');await X.locator('[data-k]').first().click();await X.locator('[data-t="1040"]').waitFor();ok(await X.locator('[data-t="1040"]').isEnabled(),'השעה הישנה התפנתה');
 await X.click('[data-t="1040"]');await X.click('#save');await sees(X,'כבר נקבעה שעה');ok(true,'תלמיד שכבר נקבע לו נחסם ממכשיר אחר');
 // לוח משותף
 await X.click('[data-a=c]');await X.click('[data-c=c2]');await X.locator('[data-k]').first().click();await X.click('[data-t="1020"]');await X.click('#save');await sees(X,'השעה שלכם נשמרה');
-await X.click('[data-a=add]');await X.click('[data-c=c3]');await X.locator('[data-k]').first().click();ok(await X.locator('[data-t="1020"]').isDisabled(),'לוח משותף: תפוס גם בכיתה השנייה');await X.click('[data-t="1030"]');await X.click('#save');await X.waitForFunction(()=>MINE.length===2&&!MINE[1].pend&&!BUSY);await shot(X,'p7');
+await X.click('[data-a=add]');await X.click('[data-c=c3]');await X.locator('[data-k]').first().click();await X.locator('[data-t="1020"]').waitFor();ok(await X.locator('[data-t="1020"]').isDisabled(),'לוח משותף: תפוס גם בכיתה השנייה');await X.click('[data-t="1030"]');await X.click('#save');await X.waitForFunction(()=>MINE.length===2&&!MINE[1].pend&&!BUSY);await shot(X,'p7');
 await X.reload();await sees(X,'השעה שלכם נשמרה');ok(await X.locator('.mine').count()===2,'השיבוצים נשארים אחרי רענון');
 // דשבורד
-await A.waitForFunction(()=>live().length===4);await A.selectOption('[data-as="1020"]',{index:1});await A.waitForFunction(()=>live().length===5);ok(true,'שיבוץ ידני');
-await A.locator('[data-a=block]').first().click();await A.waitForFunction(()=>Object.values(S.own).includes('x'));
+await A.waitForFunction(()=>live().length===4);await A.selectOption('[data-as="1020"]',{index:1});await A.waitForFunction(()=>live().length===5&&!S.busy);ok(true,'שיבוץ ידני');
+await A.locator('[data-a=block]').first().click();await A.waitForFunction(()=>Object.values(S.own).includes('x')&&!S.busy);
 await A.click('[data-a=ask]');await A.selectOption('[data-mv]',{index:3});await A.waitForFunction(()=>!S.busy&&live().length===5);
 await A.waitForTimeout(500);await shot(A,'a3');
 await A.evaluate(()=>{window.print=()=>{window.__p=1;};});await A.click('[data-a=pall]');await A.waitForFunction(()=>window.__p);await A.pdf({path:OUT+'/print.pdf',preferCSSPageSize:true,printBackground:false});ok(true,'הדפסה');
 await A.click('[data-a=edit]');const ta=await A.inputValue('[data-nm="0"]');await A.fill('[data-nm="0"]',ta.replace('כהן אברהם\n','')+'\nתלמיד חדש');await shot(A,'a5');await A.click('[data-a=save]');await sees(A,'נשארו ברשימה');await A.waitForFunction(()=>live().length===5&&Object.values(S.m.cls.c1.k).length===5);ok(true,'עריכת שמות שומרת על השיבוצים');
 await X.locator('[data-a=cancel]').first().click();await X.waitForFunction(()=>MINE.length===1&&!BUSY);await A.waitForFunction(()=>live().length===4);ok(true,'ביטול הורה מתעדכן בדשבורד');
-if(EMU){await A.click('[data-a=toggle]');await sees(X,'ההרשמה סגורה');ok(true,'סגירת ההרשמה');await shot(X,'p8');}
+{await A.click('[data-a=toggle]');await X.evaluate(()=>poll());await A.getByText('פתיחת ההרשמה').waitFor();await X.evaluate(()=>poll());await sees(X,'ההרשמה סגורה');ok(true,'סגירת ההרשמה');await shot(X,'p8');}
 const mob=await A.context().newPage();await mob.setViewportSize({width:390,height:800});
 await A.setViewportSize({width:390,height:800});await shot(A,'a4');ok(await A.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'דשבורד בטלפון בלי גלילה לצדדים');
+if(!EMU){OFF=true;await A.click('[data-a=list]');await A.getByText('אין חיבור לשרת').first().waitFor();ok(!(await A.textContent('#app')).includes('עוד אין אסיפות'),'בלי חיבור: שגיאה, לא רשימה ריקה');OFF=false;await A.reload();await A.fill('#lu',USERS.admin.email);await A.fill('#lp',USERS.admin.password);await A.click('#lb');await A.click('[data-a=open]');await A.waitForSelector('[data-a=wipe]');}
 await A.click('[data-a=wipe]');await sees(A,'עוד אין אסיפות');ok(true,'מחיקה');
 ok(!errs.length,'בלי שגיאות JavaScript '+errs);
 }catch(e){console.log('ERR',e.message,errs);for(const c of br.contexts())for(const p of c.pages()){console.log('---',await p.evaluate(()=>document.body.innerText.slice(0,500)).catch(()=>''));}process.exitCode=1;}
