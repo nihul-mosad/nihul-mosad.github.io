@@ -7,7 +7,7 @@ const doc=p=>({path:p,firestore:fs,collection:c=>col(p+'/'+c),get:async()=>sn(p,
 const col=p=>{const g=async()=>{const l=await __db('list',p);return{raw:l,snap:{docs:l.map(([k,d])=>sn(k,d))}}};return{doc:i=>doc(p+'/'+i),get:async()=>(await g()).snap,onSnapshot:cb=>watch(g,cb)}};
 const batch=()=>{const o=[];return{set:(r,d)=>o.push({t:'set',p:r.path,d:clone(d)}),update:(r,d)=>o.push({t:'update',p:r.path,d:clone(d)}),delete:r=>o.push({t:'delete',p:r.path}),commit:()=>commit(o)}};
 const fs={doc,collection:col,batch,settings(){},runTransaction:async f=>{const b=batch();b.get=r=>r.get();await f(b);await b.commit();}};
-const auth={onAuthStateChanged:cb=>{setTimeout(()=>cb(user),0);return()=>{}},setPersistence:async()=>{},signInWithEmailAndPassword:async(e,p)=>{const u=await __db('login',[e,p]);if(!u)throw E('auth/invalid-credential');user={uid:u};}};
+const auth={onAuthStateChanged:cb=>{setTimeout(()=>cb(user),0);return()=>{}},setPersistence:async()=>{},sendPasswordResetEmail:async()=>{},signInWithEmailAndPassword:async(e,p)=>{const u=await __db('login',[e,p]);if(!u)throw E('auth/invalid-credential');user={uid:u};}};
 return{firestore:()=>fs,auth:()=>auth}};
 const F=()=>{};F.FieldValue={serverTimestamp:()=>1};const A=()=>{};A.Auth={Persistence:{SESSION:'s'}};
 window.firebase={initializeApp:mk,firestore:F,auth:A};})();
