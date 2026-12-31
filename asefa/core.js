@@ -2,6 +2,7 @@
 /* אסיפת הורים — קוד משותף לדף ההורים (index.html) ולדף המנהל (admin.html).
    בלי קשר לניהול המוסד: הנתונים בפרויקט Firebase של התקציב (nihul-budget), באוסף נפרד, כמו מבצע חנוכה.
    החוקים: firestore.rules במאגר budget, בלוק "אסיפת הורים".
+     פגישה בזימון אישי היא אסיפה קטנה בפני עצמה, עם שדה inv:{m,c,k,a,b}: האסיפה הראשית, הכיתה, התלמיד ומזהי שני הקישורים.
      asefa/{אסיפה}    כותרת, תאריך, שעות, כיתות ושמות התלמידים. נקרא בלי כניסה רק כשההרשמה פתוחה
        slots/{q}      השעה תפוסה (בלי שם). ציבורי
        own/{q}        {b} איזה שיבוץ מחזיק בשעה. מנהל בלבד
@@ -16,6 +17,9 @@ const hm=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2
 const toMin=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m?+m[1]*60+ +m[2]:NaN;};
 /* כל השעות שבהן פגישה שלמה נכנסת עד שעת הסיום */
 function timesOf(from,to,step){const r=[];for(let t=from;t+step<=to;t+=step)r.push(t);return r;}
+/* השעות של לוח מסוים. לכיתה קטנה אפשר לקבוע טווח מצומצם: f התחלה, e סיום (בדקות). בלעדיהם — כל שעות האסיפה */
+const rangeOf=(m,g)=>{const b=m.cls[g]||{};return {f:b.f==null?m.from:b.f,e:b.e==null?m.to:b.e};};
+const boardTimes=(m,g)=>{const x=rangeOf(m,g);return m.times.filter(t=>t>=x.f&&t+m.step<=x.e);};
 const slotKey=(g,t)=>g+'_'+t;
 const coll=new Intl.Collator('he',{numeric:true});
 const kidsOf=c=>Object.keys(c.k||{}).map(id=>({id,name:c.k[id]})).sort((a,b)=>coll.compare(a.name,b.name));
